@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small Business Manager</title>
+<style>
+:root{--bg:#f3f5f8;--panel:#fff;--ink:#14213d;--mut:#64708a;--line:#dde2ea;--acc:#2f5bea;--on:#fff;--rev:#2f5bea;--exp:#8791a7;--pos:#0a7a4b;--neg:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#10151f;--panel:#171e2c;--ink:#e8ecf5;--mut:#93a0bb;--line:#273044;--acc:#7da0ff;--on:#0c1220;--rev:#7da0ff;--exp:#5d6a86;--pos:#4cd498;--neg:#ff8b7e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:200px 1fr;min-height:100vh}
+nav{background:var(--ink);color:#e8ecf5;padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+nav h1{font-size:16px;margin:0 8px 16px;font-weight:700}
+nav button{all:unset;cursor:pointer;padding:8px 10px;border-radius:4px;color:#b9c3da}
+nav button:hover{background:#ffffff14}
+nav button[aria-current=true]{background:#fff;color:#14213d;font-weight:600}
+nav select{margin:auto 8px 0;padding:4px;border-radius:4px}
+main{padding:24px;max-width:1000px;width:100%}
+h2{font-size:20px;margin:0 0 16px}
+h3{font-size:14px;margin:0 0 10px;color:var(--mut);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:16px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border:1px solid var(--line);background:var(--panel);border-radius:4px;margin-bottom:16px}
+.kpis div{padding:14px 16px;border-right:1px solid var(--line)}.kpis div:last-child{border:0}
+.kpis b{display:block;font-size:24px;letter-spacing:-.5px}.kpis span{color:var(--mut);font-size:13px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+.row{display:flex;gap:16px;flex-wrap:wrap}.row>*{flex:1 1 280px}
+form{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px;flex:1 1 130px}
+input,select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);min-width:0}
+button.b{font:inherit;cursor:pointer;padding:7px 14px;border:1px solid var(--acc);background:var(--acc);color:var(--on);border-radius:4px;font-weight:600}
+button.b.o{background:none;color:var(--acc)}
+button.x{font:inherit;font-size:13px;cursor:pointer;border:0;background:none;color:var(--mut);padding:2px 6px}
+button.x:hover,button.x.arm{color:var(--neg)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:var(--mut);font-weight:600}
+.r{text-align:right}tfoot td{font-weight:700;border:0}
+.empty{color:var(--mut);margin:8px 0}
+.bar{height:8px;background:var(--exp);border-radius:2px;margin:3px 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+svg{width:100%;height:auto;display:block}svg g[data-m]{cursor:pointer}svg text{fill:var(--mut);font-size:11px}
+footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:var(--mut);font-size:13px}
+@media(max-width:700px){.app{grid-template-columns:1fr}nav{flex-direction:row;flex-wrap:wrap;padding:10px}nav h1{width:100%;margin:0 4px}nav select{margin:0 0 0 auto}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<script>
+/* ---------- data ---------- */
+const KEY = 'bizmgr.v1';
+let db = { customers: [], sales: [], expenses: [], currency: 'USD' };
+try { const raw = localStorage.getItem(KEY); if (raw) db = { ...db, ...JSON.parse(raw) }; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+
+/* ---------- helpers ---------- */
+const today = () => new Date().toISOString().slice(0, 10);
+const money = n => new Intl.NumberFormat(undefined, { style: 'currency', currency: db.currency }).format(n || 0);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sum = a => a.reduce((t, x) => t + x.amount, 0);
+const cname = id => db.customers.find(c => c.id === id)?.name || 'Walk-in';
+const shift = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const label = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1).toLocaleString(undefined, { month: 'short' }) + ' ' + String(y).slice(2); };
+function monthly() {
+  const m = {};
+  db.sales.forEach(s => (m[s.date.slice(0, 7)] ??= { rev: 0, exp: 0 }).rev += s.amount);
+  db.expenses.forEach(e => (m[e.date.slice(0, 7)] ??= { rev: 0, exp: 0 }).exp += e.amount);
+  return m;
+}
+const group = (list, key) => Object.entries(list.reduce((o, x) => (o[key(x)] = (o[key(x)] || 0) + x.amount, o), {})).sort((a, b) => b[1] - a[1]);
+const table = (head, rows, empty) => rows.length
+  ? `<div class="scroll"><table><thead><tr>${head.map(h => `<th class="${h[0] === '>' ? 'r' : ''}">${h.replace(/^>/, '')}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+  : `<p class="empty">${empty}</p>`;
+const delBtn = (k, id) => `<button class="x" data-act="del" data-k="${k}" data-id="${id}">Delete</button>`;
+const search = '<label style="max-width:240px;margin-bottom:8px">Search<input id="q" type="search"></label>';
+
+/* ---------- state ---------- */
+let tab = 'dashboard', month = today().slice(0, 7), editing = null, msg = '';
+
+/* ---------- views ---------- */
+function dashboard() {
+  const mm = monthly(), cur = mm[month] || { rev: 0, exp: 0 }, profit = cur.rev - cur.exp;
+  const months = [-5, -4, -3, -2, -1, 0].map(n => shift(month, n));
+  const max = Math.max(1, ...months.flatMap(m => [mm[m]?.rev || 0, mm[m]?.exp || 0]));
+  const bars = months.map((m, i) => {
+    const r = mm[m]?.rev || 0, e = mm[m]?.exp || 0, x = i * 100, hr = r / max * 160, he = e / max * 160;
+    return `<g data-m="${m}" ${m === month ? '' : 'opacity=".75"'}><title>${label(m)}: revenue ${money(r)}, expenses ${money(e)}, profit ${money(r - e)}</title>
+      <rect x="${x + 18}" y="${180 - hr}" width="30" height="${hr}" fill="var(--rev)"/><rect x="${x + 52}" y="${180 - he}" width="30" height="${he}" fill="var(--exp)"/>
+      <text x="${x + 50}" y="198" text-anchor="middle" ${m === month ? 'style="font-weight:700"' : ''}>${label(m)}</text></g>`;
+  }).join('');
+  const inM = l => l.filter(x => x.date.startsWith(month));
+  const tops = group(inM(db.sales), s => s.customerId || '').slice(0, 5);
+  const cats = group(inM(db.expenses), e => e.category || 'Other');
+  const catMax = cats[0]?.[1] || 1;
+  return `<div class="top"><h2 style="margin:0">Dashboard</h2><label style="flex:none">Month<input type="month" id="month" value="${month}"></label></div>
+  <div class="kpis"><div><span>Revenue</span><b>${money(cur.rev)}</b></div><div><span>Expenses</span><b>${money(cur.exp)}</b></div>
+  <div><span>Profit</span><b class="${profit >= 0 ? 'pos' : 'neg'}">${money(profit)}</b></div><div><span>Customers</span><b>${db.customers.length}</b></div></div>
+  <div class="panel"><h3>Revenue and expenses, last 6 months (click a month to select it)</h3>
+  <svg viewBox="0 0 600 205" role="img" aria-label="Monthly revenue and expenses">${bars}</svg>
+  <p style="font-size:12px;color:var(--mut);margin:6px 0 0"><span style="color:var(--rev)">■</span> Revenue &nbsp; <span style="color:var(--exp)">■</span> Expenses</p></div>
+  <div class="row"><div class="panel"><h3>Top customers in ${label(month)}</h3>${tops.length ? tops.map(([id, v]) => `<div style="display:flex;justify-content:space-between;padding:3px 0"><span>${esc(cname(id))}</span><b>${money(v)}</b></div>`).join('') : '<p class="empty">No sales this month.</p>'}</div>
+  <div class="panel"><h3>Expenses by category in ${label(month)}</h3>${cats.length ? cats.map(([c, v]) => `<div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar" style="width:${v / catMax * 100}%"></div>`).join('') : '<p class="empty">No expenses this month.</p>'}</div></div>
+  ${db.sales.length + db.expenses.length ? '' : '<div class="panel"><p class="empty">Nothing recorded yet. Add a sale or expense, or <button class="b o" data-act="sample">load sample data</button></p></div>'}`;
+}
+
+function customers() {
+  const c = db.customers.find(x => x.id === editing) || {};
+  const rows = db.customers.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.email)}</td><td>${esc(x.phone)}</td><td class="r">${money(sum(db.sales.filter(s => s.customerId === x.id)))}</td>
+    <td class="r"><button class="x" data-act="edit" data-id="${x.id}">Edit</button>${delBtn('customers', x.id)}</td></tr>`);
+  return `<h2>Customers</h2><div class="panel"><form data-form="customer">
+    <label>Name<input name="name" required value="${esc(c.name)}"></label><label>Email<input name="email" type="email" value="${esc(c.email)}"></label>
+    <label>Phone<input name="phone" value="${esc(c.phone)}"></label>
+    <button class="b">${editing ? 'Save changes' : 'Add customer'}</button>${editing ? '<button type="button" class="b o" data-act="cancel">Cancel</button>' : ''}</form></div>
+    <div class="panel">${search}${table(['Name', 'Email', 'Phone', '>Total spent', ''], rows, 'No customers yet. Add your first one above.')}</div>`;
+}
+
+function sales() {
+  const rows = [...db.sales].sort((a, b) => b.date.localeCompare(a.date)).map(s => `<tr><td>${s.date}</td><td>${esc(cname(s.customerId))}</td><td>${esc(s.description)}</td><td class="r">${money(s.amount)}</td><td class="r">${delBtn('sales', s.id)}</td></tr>`);
+  return `<h2>Sales</h2><div class="panel"><form data-form="sale">
+    <label>Date<input name="date" type="date" required value="${today()}"></label>
+    <label>Customer<select name="customerId"><option value="">Walk-in</option>${db.customers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+    <label>Description<input name="description" placeholder="What was sold"></label>
+    <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required></label><button class="b">Add sale</button></form></div>
+    <div class="panel">${search}${table(['Date', 'Customer', 'Description', '>Amount', ''], rows, 'No sales yet. Record one above.')}</div>`;
+}
+
+const CATS = ['Rent', 'Salaries', 'Supplies', 'Marketing', 'Utilities', 'Transport', 'Other'];
+function expenses() {
+  const rows = [...db.expenses].sort((a, b) => b.date.localeCompare(a.date)).map(e => `<tr><td>${e.date}</td><td>${esc(e.category)}</td><td>${esc(e.description)}</td><td class="r">${money(e.amount)}</td><td class="r">${delBtn('expenses', e.id)}</td></tr>`);
+  return `<h2>Expenses</h2><div class="panel"><form data-form="expense">
+    <label>Date<input name="date" type="date" required value="${today()}"></label>
+    <label>Category<select name="category">${CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
+    <label>Description<input name="description" placeholder="What was it for"></label>
+    <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required></label><button class="b">Add expense</button></form></div>
+    <div class="panel">${search}${table(['Date', 'Category', 'Description', '>Amount', ''], rows, 'No expenses yet. Record one above.')}</div>`;
+}
+
+function reports() {
+  const mm = monthly(), keys = Object.keys(mm).sort().reverse();
+  const T = keys.reduce((t, k) => ({ rev: t.rev + mm[k].rev, exp: t.exp + mm[k].exp }), { rev: 0, exp: 0 });
+  const cls = p => p >= 0 ? 'pos' : 'neg';
+  const rows = keys.map(k => { const { rev, exp } = mm[k], p = rev - exp; return `<tr><td>${label(k)}</td><td class="r">${money(rev)}</td><td class="r">${money(exp)}</td><td class="r ${cls(p)}">${money(p)}</td><td class="r">${rev ? (p / rev * 100).toFixed(1) + '%' : '-'}</td></tr>`; });
+  return `<div class="top"><h2 style="margin:0">Monthly profit report</h2><button class="b o" data-act="csv">Download CSV</button></div>
+  <div class="panel">${table(['Month', '>Revenue', '>Expenses', '>Profit', '>Margin'], rows, 'Add sales and expenses to see monthly profit.')}
+  ${keys.length ? `<table><tfoot><tr><td>All time</td><td class="r">${money(T.rev)}</td><td class="r">${money(T.exp)}</td><td class="r ${cls(T.rev - T.exp)}">${money(T.rev - T.exp)}</td></tr></tfoot></table>` : ''}</div>`;
+}
+
+/* ---------- render ---------- */
+const TABS = { dashboard: ['Dashboard', dashboard], customers: ['Customers', customers], sales: ['Sales', sales], expenses: ['Expenses', expenses], reports: ['Reports', reports] };
+function render() {
+  $nav.innerHTML = '<h1>Business Manager</h1>' + Object.entries(TABS).map(([k, [n]]) => `<button data-act="tab" data-k="${k}" aria-current="${k === tab}">${n}</button>`).join('')
+    + `<select id="cur" aria-label="Currency">${['USD', 'EUR', 'GBP', 'EGP', 'SAR', 'AED'].map(c => `<option ${c === db.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>`;
+  $main.innerHTML = TABS[tab][1]() + `<footer><button class="x" data-act="export">Export backup</button><button class="x" data-act="import">Import backup</button><input id="file" type="file" accept=".json" hidden><span role="status">${esc(msg)}</span></footer>`;
+  msg = '';
+}
+const $nav = document.getElementById('nav'), $main = document.getElementById('main');
+
+/* ---------- events ---------- */
+function download(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+function sample() {
+  const names = ['Nile Traders', 'Amira Hassan', 'Delta Cafe', 'Omar Khalil', 'Sunrise Hotel'];
+  db.customers = names.map((n, i) => ({ id: 'c' + i, name: n, email: n.split(' ')[0].toLowerCase() + '@example.com', phone: '' }));
+  db.sales = []; db.expenses = [];
+  for (let i = -5; i <= 0; i++) {
+    const m = shift(today().slice(0, 7), i), d = n => `${m}-${String(n).padStart(2, '0')}`;
+    for (let j = 0; j < 6; j++) db.sales.push({ id: uid(), date: d(3 + j * 4), customerId: 'c' + ((i + j + 10) % 5), description: 'Order', amount: 300 + ((i + 7) * 37 + j * 91) % 700 });
+    db.expenses.push({ id: uid(), date: d(1), category: 'Rent', description: 'Monthly rent', amount: 900 }, { id: uid(), date: d(10), category: 'Supplies', description: 'Stock', amount: 400 + (i + 7) * 25 }, { id: uid(), date: d(15), category: 'Marketing', description: 'Ads', amount: 150 });
+  }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'del') {
+    if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = 'Sure?'; setTimeout(() => { b.classList.remove('arm'); b.textContent = 'Delete'; }, 3000); return; }
+    db[b.dataset.k] = db[b.dataset.k].filter(x => x.id !== b.dataset.id);
+    if (b.dataset.k === 'customers') db.sales.forEach(s => { if (s.customerId === b.dataset.id) s.customerId = ''; });
+  } else if (act === 'tab') { tab = b.dataset.k; editing = null; }
+  else if (act === 'edit') editing = b.dataset.id;
+  else if (act === 'cancel') editing = null;
+  else if (act === 'sample') sample();
+  else if (act === 'csv') {
+    const mm = monthly(), rows = Object.keys(mm).sort().map(k => [k, mm[k].rev.toFixed(2), mm[k].exp.toFixed(2), (mm[k].rev - mm[k].exp).toFixed(2)].join(','));
+    return download('monthly-profit.csv', 'Month,Revenue,Expenses,Profit\n' + rows.join('\n'), 'text/csv');
+  } else if (act === 'export') return download('business-backup.json', JSON.stringify(db, null, 2), 'application/json');
+  else if (act === 'import') return document.getElementById('file').click();
+  save(); render();
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target)), k = e.target.dataset.form;
+  if (k === 'customer') { if (editing) Object.assign(db.customers.find(c => c.id === editing), f); else db.customers.push({ id: uid(), ...f }); editing = null; }
+  else db[k === 'sale' ? 'sales' : 'expenses'].push({ id: uid(), ...f, amount: Math.round(parseFloat(f.amount) * 100) / 100 });
+  save(); render();
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'month' && e.target.value) { month = e.target.value; render(); }
+  else if (e.target.id === 'cur') { db.currency = e.target.value; save(); render(); }
+  else if (e.target.id === 'file' && e.target.files[0]) {
+    const r = new FileReader();
+    r.onload = () => {
+      try { const d = JSON.parse(r.result); if (!Array.isArray(d.customers) || !Array.isArray(d.sales) || !Array.isArray(d.expenses)) throw 0; db = { currency: 'USD', ...d }; save(); msg = 'Backup imported.'; }
+      catch (err) { msg = 'That file is not a valid backup.'; }
+      render();
+    };
+    r.readAsText(e.target.files[0]);
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'q') return;
+  const v = e.target.value.toLowerCase();
+  document.querySelectorAll('tbody tr').forEach(r => r.hidden = !r.textContent.toLowerCase().includes(v));
+});
+document.addEventListener('click', e => { const g = e.target.closest('svg g[data-m]'); if (g) { month = g.dataset.m; render(); } });
+render();
+</script>
+</body>
+</html>
